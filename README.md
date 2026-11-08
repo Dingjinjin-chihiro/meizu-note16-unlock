@@ -5,7 +5,7 @@
 ![Device](https://img.shields.io/badge/Device-MEIZU%20Note%2016%20(M521Q)-blue)
 ![SoC](https://img.shields.io/badge/SoC-UNISOC%20UMS9621S-orange)
 ![Bootloader](https://img.shields.io/badge/Bootloader-Unlocked-brightgreen)
-![Root](https://img.shields.io/badge/Root-KernelSU%20v3.3.1%20LKM-brightgreen)
+![Root](https://img.shields.io/badge/Root-Magisk%20v31.1-brightgreen)
 ![Backup](https://img.shields.io/badge/Backup-11.68%20GiB-yellow)
 
 ---
@@ -17,7 +17,7 @@
 | Bootloader | ✅ 已解锁 | `ro.boot.flash.locked=0`、`verifiedbootstate=orange` |
 | 解锁记录 | ✅ 已写入 | `miscdata` + `0x2000` 处 64 字节 = 32B 标识 + 16B 哈希 + 16B 哈希 |
 | Root | ✅ 生效 | `/proc/modules` 中存在 `kernelsu … Live (OE)` |
-| Root 方案 | KernelSU v3.3.1 **LKM** | KMI `android13-5.15`，写入 `init_boot_a` |
+| Root 方案 | **Magisk v31.1**（原 KernelSU LKM，2026-11-09 迁移） | 原因与过程见 [Magisk 迁移记录](docs/Magisk迁移与系统改造.md) |
 | 全盘备份 | ✅ 11.68 GiB / 80 个分区 | `r all`（排除 userdata/cache/blackbox） |
 
 设备指纹：`meizu/Meizu_Note16_CN/MeizuNote16:15/AP3A.240905.015.A2/23:user/release-keys`
@@ -39,7 +39,7 @@
 - **补丁点反汇编**（§13）：5 处补丁点全部指向同一个验签函数 `0x0B9C8`，含 `0x0CD00` 的完整反汇编与 C 伪代码（Capstone 5.0.7 生成，含一处极性更正记录）
 - **BROM 协议逐帧解析**（§14）：帧格式、9358 帧的类型统计、握手序列、数据块大小规律
 - **系统精简**（§15）：103 个系统应用冻结 + 7 个第三方卸载，含恢复脚本与验证记录
-- 另有 [去膨胀记录](docs/去膨胀记录.md)、[模块指南](docs/模块指南.md)、[GSI 尝试记录](docs/GSI尝试记录.md)、[极限精简记录](docs/极限精简记录.md)、[模块与去广告记录](docs/模块与去广告记录.md)、[冻结工具](docs/冻结工具.md)、[冻结助手 App](docs/冻结助手App.md) 七份补充文档
+- 另有 [Magisk 迁移与系统改造](docs/Magisk迁移与系统改造.md)、[去膨胀记录](docs/去膨胀记录.md)、[模块指南](docs/模块指南.md)、[GSI 尝试记录](docs/GSI尝试记录.md)、[极限精简记录](docs/极限精简记录.md)、[模块与去广告记录](docs/模块与去广告记录.md)、[冻结工具](docs/冻结工具.md)、[冻结助手 App](docs/冻结助手App.md) 八份补充文档
 
 > 启用 GitHub Pages：仓库 **Settings → Pages → Source: Deploy from a branch → Branch: `main` / folder: `/docs`**，
 > 之后访问 `https://Dingjinjin-chihiro.github.io/meizu-note16-unlock/`。
