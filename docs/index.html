@@ -207,6 +207,7 @@ kbd{background:#1a2531;border:1px solid var(--line2);border-bottom-width:2px;bor
   <div class="grp">后 续</div>
   <a href="#debloat">15 · 系统精简</a>
   <a href="#gsi">16 · GSI 尝试</a>
+  <a href="#bootloop">17 · 引导循环修复</a>
 </nav>
 
 <main>
@@ -1517,6 +1518,78 @@ fastboot flash super slice.simg</pre>
   <div class="note bad">
     <b>结论：这台机器跑不了 GSI，不要再试。</b>展锐 vendor HAL 与 AOSP 不匹配，
     关 verity 只会把设备推向不可救援的无限重启。想体验原生，只能等第三方设备适配。
+  </div>
+</section>
+
+<!-- 17 -->
+<section id="bootloop">
+  <h2 class="sec"><span class="num">17</span>引导循环修复（2026-12-06）</h2>
+  <p class="lead">设备出现「无法开机 / 反复闪 unlock 界面」，一度怀疑系统分区被刷坏。BROM 逐字节体检后确认
+    <b>分区没有坏</b>，元凶是 <code class="inl">misc</code> 分区的 BCB 命令字段残留 <code class="inl">bootonce-bootloader</code>。
+    完整版见 <a href="https://github.com/Dingjinjin-chihiro/meizu-note16-unlock/blob/main/docs/%E5%BC%95%E5%AF%BC%E5%BE%AA%E7%8E%AF%E4%BF%AE%E5%A4%8D-2026-12-06.md">引导循环修复实录</a>。</p>
+
+  <div class="grid g4">
+    <div class="card"><div class="k">分区一致性</div><div class="v green">21/24</div><div class="d">与出厂 manifest 逐字节一致</div></div>
+    <div class="card"><div class="k">循环周期</div><div class="v amber">~25 s</div><div class="d">BROM 窗口仅约 2 s</div></div>
+    <div class="card"><div class="k">修复写入量</div><div class="v blue">1 MB</div><div class="d">只写 misc，不动引导链</div></div>
+    <div class="card"><div class="k">冷启动</div><div class="v green">直达系统</div><div class="d">bootreason=shutdown,userrequested</div></div>
+  </div>
+
+  <h3>17.1 故障链</h3>
+<pre><span class="c"># 旧数据线只供电不走数据 → 写入中断 → misc 留下 BCB</span>
+冷启动 → LK 读 misc BCB → 进 fastboot → 本机 fastboot 大块写入不通
+       → LK 等不到主机 → 超时复位 → 落回 BROM（VID_1782&amp;PID_4D00）
+       → 约 25 s 一轮循环 → 用户看到「unlock 界面」反复闪
+
+<span class="c"># 为什么「有时又能开机」：adb reboot / 系统内重启不读 BCB</span></pre>
+
+  <h3>17.2 关键证据</h3>
+  <table class="tbl">
+    <tr><th style="width:220px">观测</th><th>结果</th></tr>
+    <tr><td>USB 枚举（400 ms 轮询）</td><td class="mono">14:45:43 出现 → 14:45:45 消失 → 14:46:08 再现（周期约 25 s，窗口约 2 s）</td></tr>
+    <tr><td>BROM 写 misc（spd_dump）</td><td class="mono">Successfully connected to port: 3 / device removed, exiting...</td></tr>
+    <tr><td>fastboot 8 MB 写入</td><td class="mono">Writing FAILED (Status read failed (Too many links))</td></tr>
+    <tr><td>fastboot 1 MB 写入</td><td class="mono">Writing 'misc' OKAY [ 0.006s]</td></tr>
+    <tr><td>恢复日志</td><td class="mono">format_volume: wipe metadata encrypted /dev/block/by-name/userdata (242981273600 B)</td></tr>
+  </table>
+
+  <h3>17.3 修复动作</h3>
+  <table class="tbl">
+    <tr><th style="width:60px">#</th><th style="width:240px">动作</th><th>结果</th></tr>
+    <tr><td class="mono">1</td><td>写回出厂 misc（清 BCB）</td><td class="mono">misc = f7d5933b…（出厂值），冷启动直达系统</td></tr>
+    <tr><td class="mono">2</td><td>装回 Magisk 管理器 v31.1</td><td class="mono">com.topjohnwu.magisk 31.1 (31100)</td></tr>
+    <tr><td class="mono">3</td><td>管理器内授予 Shell 超级用户</td><td class="mono">su -c id → uid=0(root) context=u:r:magisk:s0</td></tr>
+    <tr><td class="mono">4</td><td>启用 Zygisk</td><td class="mono">key=zygisk | value=1</td></tr>
+    <tr><td class="mono">5</td><td>uboot_b 刷回出厂</td><td class="mono">07cf05e8…（原为 84ff8949…，等于 A 槽）</td></tr>
+    <tr><td class="mono">6</td><td>init_boot_b 刷回出厂</td><td class="mono">8b348cff…（原为 KernelSU 残留 8578c958…）</td></tr>
+  </table>
+
+  <div class="note">
+    <b>第 3 步为什么不是「修 su」：</b><code class="inl">/system_ext/bin/su</code> 一直存在且可执行，
+    <code class="inl">magisk -v</code> 也返回 <code class="inl">31.1:MAGISK:R</code>；
+    <code class="inl">su -c id</code> 报 <code class="inl">Permission denied</code> 是 <code class="inl">magiskd</code>
+    没有 uid 2000(shell) 的授权策略、无头 adb 弹不出确认框。授予后立即生效且重启保持（写入 magisk.db）。
+  </div>
+
+  <h3>17.4 最终对账（root 直读块设备）</h3>
+  <p>24 个引导分区里 <b>21 个与出厂 manifest 逐字节一致</b>，三个例外均有明确解释：</p>
+  <table class="tbl">
+    <tr><th style="width:160px">分区</th><th style="width:150px">现值</th><th style="width:130px">出厂</th><th>说明</th></tr>
+    <tr><td class="mono">init_boot_a</td><td class="mono">14cee25e…</td><td class="mono">6064dabd…</td><td>Magisk 补丁 ramdisk = root 来源，必须保留</td></tr>
+    <tr><td class="mono">miscdata</td><td class="mono">17d757b6…</td><td class="mono">d9b98529…</td><td>+8192 的 64 字节解锁记录；<b>LK 每次启动都重写该区</b>，整盘哈希逐次变化属正常</td></tr>
+    <tr><td class="mono">splloader</td><td class="mono">—</td><td class="mono">49f10a80…</td><td>Android 侧无 by-name 节点（裸区），已由 BROM 读取确认</td></tr>
+  </table>
+
+  <h3>17.5 安全状态</h3>
+<pre>ro.boot.veritymode            = enforcing     <span class="c"># dm-verity 正常</span>
+getenforce                    = Enforcing     <span class="c"># SELinux 未关闭</span>
+ro.boot.vbmeta.device_state   = unlocked      <span class="c"># 仅 BL 解锁（root 前提）</span>
+ro.boot.verifiedbootstate     = orange
+ro.boot.flash.locked          = 0</pre>
+
+  <div class="note warn">
+    <b>唯一不可逆的损失：</b>recovery 曾执行 userdata 整块格式化（242981273600 字节），旧数据不可恢复。
+    本次未刷回原厂引导链、未重锁 BL、未动 miscdata 解锁记录、未关闭 verity / SELinux。
   </div>
 </section>
 
