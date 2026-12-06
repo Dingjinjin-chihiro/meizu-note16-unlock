@@ -1,0 +1,25 @@
+#!/system/bin/sh
+echo -n "boot_a "; sha256sum /dev/block/by-name/boot_a | cut -d" " -f1
+echo -n "boot_b "; sha256sum /dev/block/by-name/boot_b | cut -d" " -f1
+echo -n "init_boot_a "; sha256sum /dev/block/by-name/init_boot_a | cut -d" " -f1
+echo -n "init_boot_b "; sha256sum /dev/block/by-name/init_boot_b | cut -d" " -f1
+echo -n "misc "; sha256sum /dev/block/by-name/misc | cut -d" " -f1
+echo -n "miscdata "; sha256sum /dev/block/by-name/miscdata | cut -d" " -f1
+echo -n "proinfo "; sha256sum /dev/block/by-name/proinfo | cut -d" " -f1
+echo -n "sml_a "; sha256sum /dev/block/by-name/sml_a | cut -d" " -f1
+echo -n "sml_b "; sha256sum /dev/block/by-name/sml_b | cut -d" " -f1
+echo -n "splloader "; sha256sum /dev/block/by-name/splloader | cut -d" " -f1
+echo -n "trustos_a "; sha256sum /dev/block/by-name/trustos_a | cut -d" " -f1
+echo -n "trustos_b "; sha256sum /dev/block/by-name/trustos_b | cut -d" " -f1
+echo -n "uboot_a "; sha256sum /dev/block/by-name/uboot_a | cut -d" " -f1
+echo -n "uboot_b "; sha256sum /dev/block/by-name/uboot_b | cut -d" " -f1
+echo -n "vbmeta_a "; sha256sum /dev/block/by-name/vbmeta_a | cut -d" " -f1
+echo -n "vbmeta_b "; sha256sum /dev/block/by-name/vbmeta_b | cut -d" " -f1
+echo -n "vbmeta_odm_a "; sha256sum /dev/block/by-name/vbmeta_odm_a | cut -d" " -f1
+echo -n "vbmeta_odm_b "; sha256sum /dev/block/by-name/vbmeta_odm_b | cut -d" " -f1
+echo -n "vbmeta_product_a "; sha256sum /dev/block/by-name/vbmeta_product_a | cut -d" " -f1
+echo -n "vbmeta_product_b "; sha256sum /dev/block/by-name/vbmeta_product_b | cut -d" " -f1
+echo -n "vbmeta_system_a "; sha256sum /dev/block/by-name/vbmeta_system_a | cut -d" " -f1
+echo -n "vbmeta_system_b "; sha256sum /dev/block/by-name/vbmeta_system_b | cut -d" " -f1
+echo -n "vbmeta_vendor_a "; sha256sum /dev/block/by-name/vbmeta_vendor_a | cut -d" " -f1
+echo -n "vbmeta_vendor_b "; sha256sum /dev/block/by-name/vbmeta_vendor_b | cut -d" " -f1

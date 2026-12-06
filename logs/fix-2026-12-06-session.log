@@ -1,0 +1,163 @@
+# 会话原始日志 · 2026-12-06 · 魅族 Note 16 引导循环修复
+# 设备 S/N: 521Q5FGHY92U4   adb: C:/PROJ/hail-tools/adb.exe
+# 说明：以下为实际执行的命令与设备返回（已按时间顺序整理，去除重复轮询）
+
+=== [14:0x] 环境与设备识别 ===
+$ adb devices
+521Q5FGHY92U4   device
+$ adb shell getprop ro.product.model
+Meizu Note16
+$ adb shell getprop ro.build.display.id
+Flyme 12.0.1.7A
+$ adb shell getprop ro.boot.verifiedbootstate
+orange
+$ adb shell getprop ro.boot.flash.locked
+0
+
+=== [14:2x] 体检：拉起 BROM 24 分区回读 ===
+$ powershell -File C:\PROJ\_meizu_scan\run_read3.ps1
+( exec_addr2 0x65017f08 / fdl fdl1-dl.bin 0x65000800 / fdl fdl2-dl.bin 0xbefffe00 / 24x read_part / reset )
+BSL_REP_VER: "Spreadrum Boot Block version 1.1"
+CHANGE_BAUD FDL1 to 921600
+exit=0    → C:\PROJ\_meizu_scan\verify\  → 完整日志 logs/brom_read_24part_2026-12-06.log
+
+=== [14:2x] 与出厂 manifest 比对（19/24 一致） ===
+boot_a       0bf02ab8…  OK
+boot_b       20d9bfa8…  OK
+trustos_a    6931c36f…  OK
+trustos_b    5e8bae21…  OK
+sml_a        f4ab154b…  OK
+sml_b        64d3f251…  OK
+vbmeta_* 全系 + proinfo + splloader   OK
+init_boot_a  14cee25e…  != 6064dabd…  (Magisk 补丁)
+init_boot_b  8578c958…  != 8b348cff…  (KernelSU 残留)
+uboot_b      84ff8949…  != 07cf05e8…  (等于 uboot_a，异常)
+misc         f7a43bf7…  != f7d5933b…  (BCB=bootonce-bootloader)
+miscdata     7b8470cd…  != d9b98529…  (差异自 +8192 起 102 字节)
+
+=== [14:3x] 恢复日志：userdata 已被格式化 ===
+recovery: format_volume: wipe metadata encrypted /dev/block/by-name/userdata with size 242981273600
+$ adb shell getprop ro.boot.bootreason
+reboot,userrequested,recovery
+
+=== [14:4x] 循环观测（scripts/watch-bootloop.ps1） ===
+14:43:55.1  <none>
+14:43:57.0  SPRD U2S Diag (COM3) | USB\VID_1782&PID_4D00
+14:43:59.2  <none>
+14:45:43.2  SPRD U2S Diag (COM3) | USB\VID_1782&PID_4D00
+14:45:45.4  <none>
+14:46:08.7  SPRD U2S Diag (COM3) | USB\VID_1782&PID_4D00
+→ 周期约 25 s，窗口约 2 s，期间 adb 始终为空 = 冷启动反复掉回 BROM
+
+=== [14:4x] BROM 写 misc 失败（窗口太短） ===
+$ powershell -File C:\PROJ\_meizu_scan\fix_misc2.ps1
+Successfully connected to port: 3
+device removed, exiting...
+exit=1
+
+=== [14:5x] fastboot 通道能力边界 ===
+$ fastboot devices
+521Q5FGHY92U4   fastboot
+$ fastboot getvar partition-size:misc
+partition-size:misc: 0x100000
+$ fastboot getvar partition-type:misc
+partition-type:misc: LK
+$ fastboot fetch init_boot_a
+fastboot: error: Unable to get max-fetch-size. Device does not support fetch command.
+$ fastboot flash init_boot_a _patched/init_boot_patched.img      # 8 MB
+Sending 'init_boot_a' (8192 KB) OKAY [ 0.195s]
+Writing 'init_boot_a' FAILED (Status read failed (Too many links))
+
+=== [14:5x] 修复 1：写回出厂 misc（1 MB 小块，成功） ===
+$ fastboot flash misc C:/PROJ/_meizu_scan/stock/misc.bin
+Sending 'misc' (1024 KB) OKAY [ 0.028s]
+Writing 'misc' OKAY [ 0.006s]
+Finished. Total time: 0.047s
+$ fastboot reboot
+→ 设备正常开机
+
+=== [15:0x] 修复 2：装回 Magisk 管理器 ===
+$ adb install -r _apps/Magisk-v31.1.apk
+Success
+$ adb shell dumpsys package com.topjohnwu.magisk | head
+versionName=31.1  versionCode=31100
+
+=== [15:0x] root 卡点定位 ===
+$ adb shell ps -A | grep -i magisk
+root           545     1    ... magiskd
+u0_a215      3121     1    ... com.topjohnwu.magisk:root:0
+$ adb shell ls -lZ /system/bin/su
+ls: /system/bin/su: No such file or directory
+$ adb shell ls -lZ /system_ext/bin/su
+lrwxrwxrwx 1 root root u:object_r:system_file:s0  /system_ext/bin/su -> ./magisk
+$ adb shell /system_ext/bin/magisk -v
+31.1:MAGISK:R
+$ adb shell su -c id
+Permission denied                      ← magiskd 无 uid 2000 授权策略，无头环境弹不出确认框
+
+=== [15:0x] 用户手动授权 Shell（决定性一步） ===
+Magisk 管理器 → 超级用户 → +（右下 FAB）→ 「授予超级用户权限」→ 勾选 Shell / com.android.shell
+（期间 Meizu 弹框「允许 "Magisk" 读取应用列表?」→ 允许）
+$ adb shell su -c id
+uid=0(root) gid=0(root) groups=0(root) context=u:r:magisk:s0
+
+=== [15:0x] 启用 Zygisk ===
+$ adb push enable_zygisk.sh /data/local/tmp/
+$ adb shell su -c 'sh /data/local/tmp/enable_zygisk.sh'
+key=zygisk|value=1
+
+=== [15:07] 冷启动验收（用户物理按键关机 → 再开机） ===
+$ adb shell cat /proc/uptime
+35.40 88.87
+$ adb shell getprop ro.boot.bootreason
+shutdown,userrequested,charging
+$ adb shell getprop sys.boot_completed
+1
+$ adb shell getprop ro.boot.verifiedbootstate
+orange
+$ adb shell su -c 'sha256sum /dev/block/by-name/misc'
+f7d5933b62f1508ed9c878f5c6cd50d761da9eed9ccd4fca4c0c01741454e273
+→ 缺陷关闭：冷启动直达系统，BCB 未回写
+
+=== [15:1x] 修复 3：uboot_b 刷回出厂 ===
+$ sha256sum stock/uboot_b.bin
+07cf05e88d5c12764e88bca231c910a4dc983554c3330cbbbaccc4bf64761c5b   (3145728 bytes)
+$ adb push stock/uboot_b.bin /data/local/tmp/uboot_b_stock.bin
+$ adb shell su -c 'sh /data/local/tmp/write_uboot_b.sh'
+== write
+3145728 bytes (3.0MB) copied, 0.14 s, 21.0 MB/s
+== verify
+07cf05e88d5c12764e88bca231c910a4dc983554c3330cbbbaccc4bf64761c5b  /dev/block/by-name/uboot_b
+
+=== [15:2x] 修复 4：init_boot_b 刷回出厂（先备份 A 槽 Magisk 镜像） ===
+$ adb shell su -c 'dd if=/dev/block/by-name/init_boot_a of=/data/local/tmp/init_boot_a_now.img bs=1M count=8'
+$ adb pull /data/local/tmp/init_boot_a_now.img _backup_a/init_boot_a_magisk_now.img
+14cee25ef9ca14bc99ab1a66aec8110471b4f5fdcd52eeefe6092270849d261f  init_boot_a_magisk_now.img
+$ adb push stock/init_boot_b.bin /data/local/tmp/init_boot_b_stock.img
+$ adb shell su -c 'sh /data/local/tmp/write_init_boot_b.sh'
+== before
+8578c958b180ac315de486285c56a023da02f327211d24e8fec32b6f4914d133
+== write
+8388608 bytes (8.0MB) copied, 0.31 s, 25.9 MB/s
+== after
+8b348cffd6511b06e72a3e84d7e61ec8f705275dfd329b811413f1dde9a05404
+
+=== [15:2x] 重启验证 ===
+$ adb reboot ; adb wait-for-device
+$ adb shell 'cat /proc/uptime; getprop sys.boot_completed; getprop ro.boot.verifiedbootstate; getprop ro.boot.flash.locked'
+32.48 87.74
+1
+orange
+0
+$ adb shell su -c id
+uid=0(root) gid=0(root) groups=0(root) context=u:r:magisk:s0
+
+=== [15:2x] 最终 24 分区对账 ===
+一致 21/24
+init_boot_a: 14cee25ef9ca… (出厂 6064dabd83c6…)   Magisk 补丁，保留
+miscdata:    b8b9caf78af4… (出厂 d9b985295876…)   解锁记录 + LK 每次启动重写
+splloader:   无 by-name 节点（裸区，BROM 读得 49f10a80…）
+$ adb shell 'getprop ro.boot.veritymode; getprop ro.boot.vbmeta.device_state; su -c getenforce'
+enforcing
+unlocked
+Enforcing

@@ -16,11 +16,31 @@
 |---|---|---|
 | Bootloader | ✅ 已解锁 | `ro.boot.flash.locked=0`、`verifiedbootstate=orange` |
 | 解锁记录 | ✅ 已写入 | `miscdata` + `0x2000` 处 64 字节 = 32B 标识 + 16B 哈希 + 16B 哈希 |
-| Root | ✅ 生效 | `/proc/modules` 中存在 `kernelsu … Live (OE)` |
+| Root | ✅ 生效 | `su -c id` → `uid=0(root) gid=0(root) context=u:r:magisk:s0`（Shell 已永久授权） |
+| Zygisk | ✅ 已启用 | `magisk --sqlite` → `key=zygisk\|value=1` |
+| 分区体检 | ✅ 21/24 与出厂一致 | root 直读块设备 sha256，逐条比对 `manifest.json` |
+| 冷启动 | ✅ 直达系统 | `bootreason=shutdown,userrequested,charging`、`misc` = 出厂值 |
 | Root 方案 | **Magisk v31.1**（原 KernelSU LKM，2026-11-09 迁移） | 原因与过程见 [Magisk 迁移记录](docs/Magisk迁移与系统改造.md) |
 | 全盘备份 | ✅ 11.68 GiB / 80 个分区 | `r all`（排除 userdata/cache/blackbox） |
 
 设备指纹：`meizu/Meizu_Note16_CN/MeizuNote16:15/AP3A.240905.015.A2/23:user/release-keys`
+
+---
+
+## 一·五、2026-12-06 复盘：`misc` BCB 残留导致冷启动卡 unlock 界面
+
+设备曾表现为「无法开机 / 反复闪 unlock 界面」，一度怀疑系统分区被刷坏。BROM 逐字节体检后确认 **分区没有坏**，
+真正的元凶是 `misc` 分区的 BCB 命令字段残留 `bootonce-bootloader`：
+
+```
+冷启动 → LK 读 misc BCB → 进 fastboot → 本机 fastboot 大块写入不通 → 超时复位
+       → 落回 BROM（VID_1782&PID_4D00，约 25 s 一轮）→ 循环
+```
+
+热重启（`adb reboot`）不读 BCB，所以「有时又能开机」。修复只需 **fastboot 单分区写回出厂 misc（1 MB 小块）**，
+随后把早期被写坏的 B 槽 `uboot_b` / `init_boot_b` 用 root 直写块设备刷回出厂，全程未动引导链、未重锁、未丢 root。
+
+完整过程、证据与踩坑：[**引导循环修复实录**](docs/引导循环修复-2026-12-06.md) · [原始记录](docs/分区体检与修复原始记录.md) · [逐行日志](logs/fix-2026-12-06-session.log)
 
 ---
 
@@ -39,7 +59,7 @@
 - **补丁点反汇编**（§13）：5 处补丁点全部指向同一个验签函数 `0x0B9C8`，含 `0x0CD00` 的完整反汇编与 C 伪代码（Capstone 5.0.7 生成，含一处极性更正记录）
 - **BROM 协议逐帧解析**（§14）：帧格式、9358 帧的类型统计、握手序列、数据块大小规律
 - **系统精简**（§15）：103 个系统应用冻结 + 7 个第三方卸载，含恢复脚本与验证记录
-- 另有 [Magisk 迁移与系统改造](docs/Magisk迁移与系统改造.md)、[去膨胀记录](docs/去膨胀记录.md)、[模块指南](docs/模块指南.md)、[GSI 尝试记录](docs/GSI尝试记录.md)、[极限精简记录](docs/极限精简记录.md)、[模块与去广告记录](docs/模块与去广告记录.md)、[冻结工具](docs/冻结工具.md)、[冻结助手 App](docs/冻结助手App.md) 八份补充文档
+- 另有 [Magisk 迁移与系统改造](docs/Magisk迁移与系统改造.md)、[去膨胀记录](docs/去膨胀记录.md)、[模块指南](docs/模块指南.md)、[GSI 尝试记录](docs/GSI尝试记录.md)、[极限精简记录](docs/极限精简记录.md)、[模块与去广告记录](docs/模块与去广告记录.md)、[冻结工具](docs/冻结工具.md)、[冻结助手 App](docs/冻结助手App.md)、[引导循环修复实录](docs/引导循环修复-2026-12-06.md) 九份补充文档
 
 > 启用 GitHub Pages：仓库 **Settings → Pages → Source: Deploy from a branch → Branch: `main` / folder: `/docs`**，
 > 之后访问 `https://Dingjinjin-chihiro.github.io/meizu-note16-unlock/`。
@@ -86,8 +106,12 @@ meizu-note16-unlock/
 ├─ docs/
 │  ├─ index.html              # 主文档（交互式，11 章）
 │  ├─ assets/                 # 15 张截图
-│  └─ 恢复指南.md              # 备份与救援速查
+│  ├─ 恢复指南.md              # 备份与救援速查
+│  ├─ 引导循环修复-2026-12-06.md   # misc BCB 引导循环的定位与修复
+│  └─ 分区体检与修复原始记录.md      # 24 分区对账 + 全过程原始记录
 ├─ scripts/                   # 本次实际使用的 PowerShell 脚本
+│  ├─ android/                # 设备端 shell 脚本（dd 写回 / 批量哈希 / Zygisk）
+│  ├─ watch-bootloop.ps1      # USB 枚举观测：证明 BROM 循环周期与时长
 │  ├─ brom_grab.ps1           # 端口自动捕捉 + 重试执行
 │  ├─ brom_backup.ps1         # 全盘备份（r all）
 │  ├─ brom_read.ps1           # 读取关键分区（只读）
